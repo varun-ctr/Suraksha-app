@@ -77,6 +77,30 @@ final-report format.
 
 Entries below this line, newest first.
 
+## 2026-07-24 — CI pipeline: enforce lint, circular deps, and build verification
+
+- **Category**: Regression fix (prevention) / build infrastructure
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Low
+- **Reason**: `.github/workflows/ci.yml` ran only typecheck and tests. Four checks the project actually depends on were unenforced, so a regression in any of them could merge green. The sharpest gap was ESLint: that rule set enforces the feature-first architecture boundary (`import/no-restricted-paths` blocks `shared/` importing `features/`), and it caught a real accidental violation during the UX phase — but only because a human ran it locally. Circular-dependency and bundle-build regressions were equally unguarded.
+- **Risk**: None to application behavior. CI-only. No application file, dependency, or lockfile entry was touched — madge is invoked via pinned `npx --yes madge@8.0.0` specifically so `package.json` and `pnpm-lock.yaml` stay untouched during freeze.
+- **Files changed**: `.github/workflows/ci.yml`
+- **Regression risk**: None to the app. The realistic CI-side risk is a transient network failure on the on-demand madge fetch, which fails the run rather than passing it incorrectly.
+- **Rollback strategy**: `git revert` the workflow change.
+- **Expected benefit**: Lint, circular-dependency, and build-verification regressions are caught before merge. A fourth job runs `pnpm audit` **report-only** — deliberately non-blocking, because it currently reports 40 advisories (1 critical, 21 high) that are almost entirely in build-tool transitive chains whose resolution would require an Expo SDK bump, which freeze prohibits. Making it blocking would fail every build for a condition nobody is permitted to fix; the reasoning is written into the workflow so the next person doesn't "fix" it by deleting it.
+
+## 2026-07-24 — Correct an inaccurate claim in the TestFlight guide
+
+- **Category**: Confirmed bug fix (documentation)
+- **Launch Blocker**: No
+- **Classification**: Low
+- **Reason**: `docs/testflight/05-TestFlight-Guide.md` stated that a build with an unset backend URL "will fire requests at `https://example.com`". That is wrong. `app.config.ts:6` does default `backendUrl` to that value, but it only lands in `extra.backendUrl` — and **nothing reads `extra.backendUrl`** (verified by searching the app for `extra.`/`expoConfig` access, zero hits). The network layer instead calls `getBackendUrl()` (`core/config/env.ts`), which returns `""` when the env var is unset, and `apiClient.ts:44-45` then skips the request entirely. The real behavior is safe, not broken. An operator acting on the old text would have chased a non-existent bug, or wrongly believed user traffic was reaching a third-party domain.
+- **Risk**: None — documentation only.
+- **Files changed**: `docs/testflight/05-TestFlight-Guide.md`
+- **Regression risk**: None.
+- **Rollback strategy**: Revert the edit.
+- **Expected benefit**: The pre-submission checklist now describes what actually happens. The dead `extra.backendUrl` config is documented as a trap in `docs/devops/01-Environment.md`.
+
 ## 2026-07-24 — Location & notification failure telemetry (closes both QA-phase monitoring gaps)
 
 - **Category**: Observability improvement

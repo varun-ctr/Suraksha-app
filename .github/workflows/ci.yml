@@ -40,3 +40,67 @@ jobs:
       # script (api-server safety helpers + zod schemas, suraksha helpers).
       - name: Test
         run: pnpm -r --if-present run test
+
+      # Lint. Only @workspace/suraksha defines a lint script today; using an
+      # explicit filter rather than `-r --if-present` makes it obvious when
+      # another package gains one and is NOT yet covered here.
+      #
+      # This step also enforces the architecture dependency boundary
+      # (import/no-restricted-paths blocks shared/ importing from features/),
+      # which caught a real accidental violation during the UX phase.
+      - name: Lint
+        run: pnpm --filter @workspace/suraksha run lint
+
+      # Circular-dependency check. madge is invoked via `npx --yes` at a
+      # pinned version rather than added as a devDependency: it keeps
+      # package.json and pnpm-lock.yaml untouched, which matters while the
+      # repo is under Release Freeze. Revisit if CI network flakiness makes
+      # the on-demand fetch unreliable.
+      - name: Circular dependencies
+        working-directory: artifacts/suraksha
+        run: npx --yes madge@8.0.0 --circular --extensions ts,tsx .
+
+      # Build verification. `expo export` is the cheapest available proof that
+      # the bundle actually builds — it is NOT a substitute for a real native
+      # EAS build, which this workflow deliberately does not attempt (that
+      # needs credentials and belongs in a release workflow, not on every PR).
+      - name: Build verification (web export)
+        working-directory: artifacts/suraksha
+        run: pnpm exec expo export --platform web
+
+  dependency-audit:
+    name: Dependency audit (report-only)
+    runs-on: ubuntu-latest
+    # NON-BLOCKING BY DESIGN — see docs/devops/03-CI-CD.md.
+    #
+    # `pnpm audit` currently reports advisories (1 critical, 21 high at the
+    # time of writing) that are almost entirely in BUILD-TOOL transitive
+    # chains: @expo/cli, vite (mockup-sandbox), orval (api-spec),
+    # react-devtools-core. Resolving them would require bumping the Expo SDK
+    # — a change that is squarely prohibited under Release Freeze and far
+    # riskier than the DoS-class advisories it would clear.
+    #
+    # Making this gate blocking today would therefore fail every build for a
+    # condition nobody is permitted to fix. It runs, it reports, and a human
+    # reads it. Promote it to blocking once the post-freeze dependency
+    # cleanup lands.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit (high and critical)
+        run: pnpm audit --audit-level=high
