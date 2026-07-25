@@ -77,6 +77,21 @@ final-report format.
 
 Entries below this line, newest first.
 
+## 2026-07-24 — Deployment verification tooling (`scripts/verify-deployment.sh`)
+
+- **Category**: Observability improvement / operational tooling
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Low
+- **Reason**: `GET /ready` reports which integrations are configured but returns HTTP 200 **unconditionally** — even when `firebase` and `supabase` are both false (`api-server/src/routes/health.ts`). Any probe checking only the status code will route traffic to a completely mis-provisioned instance. That matters more than it appears: without the Supabase service-role key, rate limiting and SOS idempotency **both fail open silently**, so such an instance has no abuse protection and can send duplicate emergency SMS. No deployment verification of any kind existed before this.
+- **Risk**: None. A standalone POSIX shell script that performs two HTTP GETs against public endpoints. Nothing imports it, it is in no build path, and it writes only two temp files which it then deletes.
+- **Files changed**: `scripts/verify-deployment.sh` (new)
+- **Regression risk**: None — structurally incapable of affecting the application or the backend.
+- **Rollback strategy**: Delete the file.
+- **Expected benefit**: A mis-provisioned deploy is caught by the operator before traffic reaches it, with an explicit warning about the fail-open consequence. Also serves as the acceptance gate for Phase B of the environment-separation migration plan (`docs/operations/01-Environments.md`).
+- **Verification**: exercised against a local mock server across five scenarios — all-integrations-present (pass, exit 0), missing-optional without the flag (fail, exit 1), missing-optional with `--allow-degraded` (pass), missing-**required** even with the flag (fail — required always fails), and an unknown integration (surfaced rather than silently ignored). Two real bugs were found and fixed during that testing: a `curl` error fallback that concatenated into `000000` instead of `000`, and shell variables not being exported into the node parser's `process.env`.
+
+**Deliberately NOT changed**: `/ready` itself was left returning 200. Making it return 503 on missing required integrations is a two-line change and was the obvious fix, but an autoscaler or platform health check may already depend on the current behaviour — flipping it blind could pull instances out of rotation and cause the outage it was meant to prevent. Whether anything consumes `/ready` today requires platform access to determine. The gap is closed operator-side instead. See `docs/operations/02-Deployment.md`.
+
 ## 2026-07-24 — CI pipeline: enforce lint, circular deps, and build verification
 
 - **Category**: Regression fix (prevention) / build infrastructure
