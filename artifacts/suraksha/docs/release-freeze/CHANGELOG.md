@@ -77,6 +77,45 @@ final-report format.
 
 Entries below this line, newest first.
 
+## 2026-07-24 — Sentry environment/release/dist tagging
+
+- **Category**: Observability improvement
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Medium
+- **Reason**: `Sentry.init` sent no `release` and no `environment`. Without `release`, every crash from every version lands in one undifferentiated bucket and "did the last release cause this?" — the first diagnostic question in almost any incident — is unanswerable. Without `environment`, staging events would be indistinguishable from production ones the moment a staging environment exists, making every production alert rule untrustworthy. Flagged as the best value-per-effort monitoring change in both prior phases.
+- **Risk**: Low. Additive metadata inside the existing `if (!dsn) return;` guard and try/catch. All `Constants.expoConfig` reads are optional-chained, so a missing config cannot throw. No change to what data is collected, and both PII scrubber hooks are untouched.
+- **Files changed**: `core/analytics/crashReporting.ts`
+- **Regression risk**: None. Sentry ignores undefined config fields, and the whole path already no-ops without a DSN.
+- **Rollback strategy**: Revert the file — three init fields and two helper functions.
+- **Expected benefit**: Per-release crash attribution; environment separation of alerts; correct association for source maps once uploaded. Environment resolution falls back to `__DEV__ ? "development" : "production"` so an unlabelled local build is tagged development — the failure mode is a mislabelled dev event, never a missed production one.
+
+## 2026-07-24 — Fix config validation checking non-existent RevenueCat variables
+
+- **Category**: Confirmed bug fix
+- **Launch Blocker**: No
+- **Classification**: Low
+- **Reason**: `core/config/config.ts`'s `RECOMMENDED_VARS` checked `EXPO_PUBLIC_REVENUECAT_IOS_KEY` and `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`. Those variables exist nowhere — `purchasesService.ts` reads `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY` / `..._ANDROID_API_KEY` (with `_API_`), which is also what `.replit` sets. The check was therefore wrong in both directions: it always warned about two variables nothing uses, and never warned when the real RevenueCat keys were missing — the only condition it existed to detect.
+- **Risk**: Essentially none. The entire warning block is `__DEV__`-guarded, so this cannot alter production behaviour.
+- **Files changed**: `core/config/config.ts`
+- **Regression risk**: None.
+- **Rollback strategy**: Revert two strings.
+- **Expected benefit**: A missing RevenueCat key now actually produces the warning it was supposed to, and two permanent false-positive warnings disappear from dev output.
+
+## 2026-07-24 — Production environment templates, env validation, CI hardening
+
+- **Category**: Build infrastructure / observability improvement
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Low
+- **Reason**: No environment templates existed, so environment separation was documented but not executable. No pre-build validation existed, so a production build missing `EXPO_PUBLIC_SENTRY_DSN` (entirely unmonitored) or `EXPO_PUBLIC_BACKEND_URL` (no backend calls at all) would ship, install, launch, and misbehave silently — both failure modes are invisible at runtime by design. CI had no artifact retention, no secret scanning, and no release-specific validation, so submission-blocking `TODO_*` placeholders in `eas.json` were caught only by a failing submission.
+- **Risk**: None to the application. New files nothing imports, plus CI-only changes. `.gitignore` was widened only to permit `*.example` templates, which contain variable names and descriptions but never values.
+- **Files changed**: `.env.{development,staging,production}.example` (new), `.gitignore`, `scripts/check-env.mjs` (new), `.github/workflows/ci.yml`, `.github/workflows/release-validation.yml` (new)
+- **Regression risk**: None to the app. CI-side, the new Gitleaks job is `continue-on-error` so first-run noise cannot block merges.
+- **Rollback strategy**: Delete the new files; revert the `.gitignore` and `ci.yml` edits.
+- **Expected benefit**: A misconfigured production build is caught before it ships; credential leaks are surfaced at push time; every commit retains an inspectable build artifact; unresolved Apple placeholders fail release validation instead of a submission.
+- **Verification**: `check-env.mjs` exercised across four cases — complete production config (pass), placeholders plus an `EXPO_PUBLIC_ENVIRONMENT` mismatch (fail, both reported), missing Sentry DSN in production (fail), and the same file checked as staging (pass, with the production-only variable flagged). Both workflow files validated for YAML structure but **not executed** — they run on GitHub, not here.
+
+**Deliberately NOT built**: a new typed environment loader. `core/config/config.ts` already provides `validateConfig()`, `assertConfig()`, a REQUIRED/RECOMMENDED split, and placeholder detection. A second loader would be the unnecessary refactoring this phase's brief forbids and would create two competing definitions of "configured."
+
 ## 2026-07-24 — Deployment verification tooling (`scripts/verify-deployment.sh`)
 
 - **Category**: Observability improvement / operational tooling

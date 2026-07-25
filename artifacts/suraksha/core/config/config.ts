@@ -19,8 +19,13 @@ const REQUIRED_VARS = [
 const RECOMMENDED_VARS = [
   "EXPO_PUBLIC_SENTRY_DSN",
   "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY",
-  "EXPO_PUBLIC_REVENUECAT_IOS_KEY",
-  "EXPO_PUBLIC_REVENUECAT_ANDROID_KEY",
+  // These must match the names purchasesService.ts actually reads. They
+  // previously read EXPO_PUBLIC_REVENUECAT_{IOS,ANDROID}_KEY — variables that
+  // exist nowhere — so this check warned about two vars nothing uses while
+  // staying silent when the real keys were missing, which is the only case it
+  // was there to catch.
+  "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY",
+  "EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY",
 ] as const;
 
 const MAPS_PLACEHOLDER = "YOUR_GOOGLE_MAPS_API_KEY";

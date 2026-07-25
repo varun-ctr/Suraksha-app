@@ -68,6 +68,43 @@ jobs:
         working-directory: artifacts/suraksha
         run: pnpm exec expo export --platform web
 
+      # Retain the export so a reviewer can inspect what a given commit
+      # actually produced. Short retention — this is a debugging aid, not a
+      # release artifact (real release artifacts come from EAS, which this
+      # workflow deliberately does not invoke).
+      - name: Upload web export artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-export-${{ github.sha }}
+          path: artifacts/suraksha/dist
+          retention-days: 7
+          if-no-files-found: warn
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the scan covers the whole repo, not just the tip.
+          fetch-depth: 0
+
+      # Gitleaks would have caught the credentials currently committed in
+      # `.replit` (RevenueCat publishable keys + Supabase URL — see
+      # docs/production/04-Secrets.md) at the moment they were added.
+      #
+      # NON-BLOCKING for now, deliberately: those values are already present
+      # in history, so a blocking gate would fail every build for a condition
+      # that cannot be fixed without a history rewrite — which is explicitly
+      # NOT recommended for publishable-class keys. Promote to blocking once
+      # `.replit` has been cleaned up.
+      - name: Gitleaks
+        continue-on-error: true
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   dependency-audit:
     name: Dependency audit (report-only)
     runs-on: ubuntu-latest
