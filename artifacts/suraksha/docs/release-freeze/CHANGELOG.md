@@ -77,6 +77,84 @@ final-report format.
 
 Entries below this line, newest first.
 
+## 2026-07-24 — Sentry environment/release/dist tagging
+
+- **Category**: Observability improvement
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Medium
+- **Reason**: `Sentry.init` sent no `release` and no `environment`. Without `release`, every crash from every version lands in one undifferentiated bucket and "did the last release cause this?" — the first diagnostic question in almost any incident — is unanswerable. Without `environment`, staging events would be indistinguishable from production ones the moment a staging environment exists, making every production alert rule untrustworthy. Flagged as the best value-per-effort monitoring change in both prior phases.
+- **Risk**: Low. Additive metadata inside the existing `if (!dsn) return;` guard and try/catch. All `Constants.expoConfig` reads are optional-chained, so a missing config cannot throw. No change to what data is collected, and both PII scrubber hooks are untouched.
+- **Files changed**: `core/analytics/crashReporting.ts`
+- **Regression risk**: None. Sentry ignores undefined config fields, and the whole path already no-ops without a DSN.
+- **Rollback strategy**: Revert the file — three init fields and two helper functions.
+- **Expected benefit**: Per-release crash attribution; environment separation of alerts; correct association for source maps once uploaded. Environment resolution falls back to `__DEV__ ? "development" : "production"` so an unlabelled local build is tagged development — the failure mode is a mislabelled dev event, never a missed production one.
+
+## 2026-07-24 — Fix config validation checking non-existent RevenueCat variables
+
+- **Category**: Confirmed bug fix
+- **Launch Blocker**: No
+- **Classification**: Low
+- **Reason**: `core/config/config.ts`'s `RECOMMENDED_VARS` checked `EXPO_PUBLIC_REVENUECAT_IOS_KEY` and `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`. Those variables exist nowhere — `purchasesService.ts` reads `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY` / `..._ANDROID_API_KEY` (with `_API_`), which is also what `.replit` sets. The check was therefore wrong in both directions: it always warned about two variables nothing uses, and never warned when the real RevenueCat keys were missing — the only condition it existed to detect.
+- **Risk**: Essentially none. The entire warning block is `__DEV__`-guarded, so this cannot alter production behaviour.
+- **Files changed**: `core/config/config.ts`
+- **Regression risk**: None.
+- **Rollback strategy**: Revert two strings.
+- **Expected benefit**: A missing RevenueCat key now actually produces the warning it was supposed to, and two permanent false-positive warnings disappear from dev output.
+
+## 2026-07-24 — Production environment templates, env validation, CI hardening
+
+- **Category**: Build infrastructure / observability improvement
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Low
+- **Reason**: No environment templates existed, so environment separation was documented but not executable. No pre-build validation existed, so a production build missing `EXPO_PUBLIC_SENTRY_DSN` (entirely unmonitored) or `EXPO_PUBLIC_BACKEND_URL` (no backend calls at all) would ship, install, launch, and misbehave silently — both failure modes are invisible at runtime by design. CI had no artifact retention, no secret scanning, and no release-specific validation, so submission-blocking `TODO_*` placeholders in `eas.json` were caught only by a failing submission.
+- **Risk**: None to the application. New files nothing imports, plus CI-only changes. `.gitignore` was widened only to permit `*.example` templates, which contain variable names and descriptions but never values.
+- **Files changed**: `.env.{development,staging,production}.example` (new), `.gitignore`, `scripts/check-env.mjs` (new), `.github/workflows/ci.yml`, `.github/workflows/release-validation.yml` (new)
+- **Regression risk**: None to the app. CI-side, the new Gitleaks job is `continue-on-error` so first-run noise cannot block merges.
+- **Rollback strategy**: Delete the new files; revert the `.gitignore` and `ci.yml` edits.
+- **Expected benefit**: A misconfigured production build is caught before it ships; credential leaks are surfaced at push time; every commit retains an inspectable build artifact; unresolved Apple placeholders fail release validation instead of a submission.
+- **Verification**: `check-env.mjs` exercised across four cases — complete production config (pass), placeholders plus an `EXPO_PUBLIC_ENVIRONMENT` mismatch (fail, both reported), missing Sentry DSN in production (fail), and the same file checked as staging (pass, with the production-only variable flagged). Both workflow files validated for YAML structure but **not executed** — they run on GitHub, not here.
+
+**Deliberately NOT built**: a new typed environment loader. `core/config/config.ts` already provides `validateConfig()`, `assertConfig()`, a REQUIRED/RECOMMENDED split, and placeholder detection. A second loader would be the unnecessary refactoring this phase's brief forbids and would create two competing definitions of "configured."
+
+## 2026-07-24 — Deployment verification tooling (`scripts/verify-deployment.sh`)
+
+- **Category**: Observability improvement / operational tooling
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Low
+- **Reason**: `GET /ready` reports which integrations are configured but returns HTTP 200 **unconditionally** — even when `firebase` and `supabase` are both false (`api-server/src/routes/health.ts`). Any probe checking only the status code will route traffic to a completely mis-provisioned instance. That matters more than it appears: without the Supabase service-role key, rate limiting and SOS idempotency **both fail open silently**, so such an instance has no abuse protection and can send duplicate emergency SMS. No deployment verification of any kind existed before this.
+- **Risk**: None. A standalone POSIX shell script that performs two HTTP GETs against public endpoints. Nothing imports it, it is in no build path, and it writes only two temp files which it then deletes.
+- **Files changed**: `scripts/verify-deployment.sh` (new)
+- **Regression risk**: None — structurally incapable of affecting the application or the backend.
+- **Rollback strategy**: Delete the file.
+- **Expected benefit**: A mis-provisioned deploy is caught by the operator before traffic reaches it, with an explicit warning about the fail-open consequence. Also serves as the acceptance gate for Phase B of the environment-separation migration plan (`docs/operations/01-Environments.md`).
+- **Verification**: exercised against a local mock server across five scenarios — all-integrations-present (pass, exit 0), missing-optional without the flag (fail, exit 1), missing-optional with `--allow-degraded` (pass), missing-**required** even with the flag (fail — required always fails), and an unknown integration (surfaced rather than silently ignored). Two real bugs were found and fixed during that testing: a `curl` error fallback that concatenated into `000000` instead of `000`, and shell variables not being exported into the node parser's `process.env`.
+
+**Deliberately NOT changed**: `/ready` itself was left returning 200. Making it return 503 on missing required integrations is a two-line change and was the obvious fix, but an autoscaler or platform health check may already depend on the current behaviour — flipping it blind could pull instances out of rotation and cause the outage it was meant to prevent. Whether anything consumes `/ready` today requires platform access to determine. The gap is closed operator-side instead. See `docs/operations/02-Deployment.md`.
+
+## 2026-07-24 — CI pipeline: enforce lint, circular deps, and build verification
+
+- **Category**: Regression fix (prevention) / build infrastructure
+- **Launch Blocker**: No — queued for next release
+- **Classification**: Low
+- **Reason**: `.github/workflows/ci.yml` ran only typecheck and tests. Four checks the project actually depends on were unenforced, so a regression in any of them could merge green. The sharpest gap was ESLint: that rule set enforces the feature-first architecture boundary (`import/no-restricted-paths` blocks `shared/` importing `features/`), and it caught a real accidental violation during the UX phase — but only because a human ran it locally. Circular-dependency and bundle-build regressions were equally unguarded.
+- **Risk**: None to application behavior. CI-only. No application file, dependency, or lockfile entry was touched — madge is invoked via pinned `npx --yes madge@8.0.0` specifically so `package.json` and `pnpm-lock.yaml` stay untouched during freeze.
+- **Files changed**: `.github/workflows/ci.yml`
+- **Regression risk**: None to the app. The realistic CI-side risk is a transient network failure on the on-demand madge fetch, which fails the run rather than passing it incorrectly.
+- **Rollback strategy**: `git revert` the workflow change.
+- **Expected benefit**: Lint, circular-dependency, and build-verification regressions are caught before merge. A fourth job runs `pnpm audit` **report-only** — deliberately non-blocking, because it currently reports 40 advisories (1 critical, 21 high) that are almost entirely in build-tool transitive chains whose resolution would require an Expo SDK bump, which freeze prohibits. Making it blocking would fail every build for a condition nobody is permitted to fix; the reasoning is written into the workflow so the next person doesn't "fix" it by deleting it.
+
+## 2026-07-24 — Correct an inaccurate claim in the TestFlight guide
+
+- **Category**: Confirmed bug fix (documentation)
+- **Launch Blocker**: No
+- **Classification**: Low
+- **Reason**: `docs/testflight/05-TestFlight-Guide.md` stated that a build with an unset backend URL "will fire requests at `https://example.com`". That is wrong. `app.config.ts:6` does default `backendUrl` to that value, but it only lands in `extra.backendUrl` — and **nothing reads `extra.backendUrl`** (verified by searching the app for `extra.`/`expoConfig` access, zero hits). The network layer instead calls `getBackendUrl()` (`core/config/env.ts`), which returns `""` when the env var is unset, and `apiClient.ts:44-45` then skips the request entirely. The real behavior is safe, not broken. An operator acting on the old text would have chased a non-existent bug, or wrongly believed user traffic was reaching a third-party domain.
+- **Risk**: None — documentation only.
+- **Files changed**: `docs/testflight/05-TestFlight-Guide.md`
+- **Regression risk**: None.
+- **Rollback strategy**: Revert the edit.
+- **Expected benefit**: The pre-submission checklist now describes what actually happens. The dead `extra.backendUrl` config is documented as a trap in `docs/devops/01-Environment.md`.
+
 ## 2026-07-24 — Location & notification failure telemetry (closes both QA-phase monitoring gaps)
 
 - **Category**: Observability improvement

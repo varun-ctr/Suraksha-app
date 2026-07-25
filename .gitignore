@@ -27,10 +27,12 @@ node_modules
 !.vscode/launch.json
 !.vscode/extensions.json
 
-# secrets — never commit real env files (the documented .env.example is kept)
+# secrets — never commit real env files. Documented *.example templates are
+# kept: they contain variable NAMES and descriptions only, never values.
 .env
 .env.*
 !.env.example
+!.env.*.example
 
 # misc
 /.sass-cache

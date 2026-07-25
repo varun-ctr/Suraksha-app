@@ -8,14 +8,27 @@ These are read directly from the repository and are **currently unresolved**:
 |---|---|---|
 | `eas.json` → `submit.production.ios.ascAppId` | `TODO_*` placeholder | Fill with the real App Store Connect app ID |
 | `eas.json` → `submit.production.ios.appleTeamId` | `TODO_*` placeholder | Fill with the real Apple Team ID |
-| `app.config.ts` → `backendUrl` | Falls back to `https://example.com` when the env var is unset | Confirm the production URL is injected at build time |
+| `EXPO_PUBLIC_BACKEND_URL` | Unset → the app silently makes **no** backend calls | Confirm the production URL is injected at build time |
 | `app.config.ts` → `easProjectId` | Falls back to `TODO_EAS_PROJECT_ID` | Confirm the real project ID is injected |
 | `ios.buildNumber` / `android.versionCode` | `1` / `1` | `production` profile has `autoIncrement: true`, so this self-manages — verify it actually incremented on the build |
 | Minimum OS versions | Not determinable from this repo | See `03-Device-Matrix.md` — must be read off a real build |
 
-A build produced with the `example.com` fallback will install and launch but
-every backend call will fail. Verify the injected config *before* distributing,
-not after a tester reports that nothing works.
+**Correction to an earlier version of this document.** It previously stated that
+a build with an unset backend URL "will fire requests at `https://example.com`."
+That is wrong, and the real behavior is better. `app.config.ts:6` does default
+to `https://example.com`, but that value is only placed into `extra.backendUrl`
+(line 251) — and **nothing reads `extra.backendUrl`** (verified by search). The
+network layer instead calls `getBackendUrl()` (`core/config/env.ts`), which
+reads `EXPO_PUBLIC_BACKEND_URL` and returns `""` when unset; `apiClient.ts:44-45`
+then returns `{ response: null }` and skips the request entirely. The file even
+documents why: returning a placeholder "would fire real requests at a bogus
+host."
+
+The practical consequence is unchanged and still worth checking before
+distributing — a build without the env var reaches no backend, so OTP sign-in,
+Sakhi chat, and nearby-places will be inert — but it fails *safely and
+silently*, not by sending traffic to a third-party domain. The `extra.backendUrl`
+entry is dead config; see `docs/devops/01-Environment.md`.
 
 ## Build and submit
 

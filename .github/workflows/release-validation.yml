@@ -1,0 +1,126 @@
+name: Release validation
+
+# Manual only. This workflow VALIDATES a candidate commit — it never builds,
+# submits, or deploys anything.
+#
+# Why no deployment step: EAS build/submit needs EXPO_TOKEN plus Apple and
+# Google Play credentials, none of which exist yet (docs/production/04-Secrets.md).
+# A workflow that cannot run is worse than an honest gap, and automatic
+# deployment is explicitly out of scope for this project's release process
+# (docs/production/03-CI-CD.md). Builds are run by a human via `eas build`
+# after this workflow passes.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment for the release"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+
+concurrency:
+  group: release-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release candidate (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # ---- The same gates CI enforces, re-run against the exact candidate ----
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Test
+        run: pnpm -r --if-present run test
+
+      - name: Lint
+        run: pnpm --filter @workspace/suraksha run lint
+
+      - name: Circular dependencies
+        working-directory: artifacts/suraksha
+        run: npx --yes madge@8.0.0 --circular --extensions ts,tsx .
+
+      - name: Build verification (web export)
+        working-directory: artifacts/suraksha
+        run: pnpm exec expo export --platform web
+
+      # ---- Release-specific checks CI does not perform ----
+
+      # Placeholders that build and install fine but break at runtime, or
+      # block submission entirely. Each is a real value currently in the repo.
+      - name: Reject unresolved placeholders
+        run: |
+          set -e
+          fail=0
+          check() {
+            if grep -q "$1" "$2" 2>/dev/null; then
+              echo "FAIL  $2 still contains placeholder: $1"
+              fail=1
+            else
+              echo "OK    $2 clear of: $1"
+            fi
+          }
+          check "TODO_APP_STORE_CONNECT_APP_ID" artifacts/suraksha/eas.json
+          check "TODO_APPLE_TEAM_ID"            artifacts/suraksha/eas.json
+          echo ""
+          if [ "$fail" -ne 0 ]; then
+            echo "Release blocked: eas submit cannot resolve the App Store Connect app."
+            echo "See docs/production/02-EAS.md."
+            exit 1
+          fi
+
+      # Environment completeness. Reads only variables present in the runner
+      # env — so this passes vacuously unless the relevant EAS/GitHub secrets
+      # are wired in. That is stated in the output rather than hidden, so a
+      # green check is not mistaken for a verified production config.
+      - name: Validate environment variables
+        run: |
+          echo "Checking ${{ inputs.environment }} environment variables present in this runner."
+          echo "NOTE: variables not exposed to CI cannot be checked here — the"
+          echo "      authoritative check is running check-env.mjs on the build"
+          echo "      machine, or reading EAS Secrets directly."
+          echo ""
+          node scripts/check-env.mjs ${{ inputs.environment }} || {
+            echo ""
+            echo "Environment validation failed for ${{ inputs.environment }}."
+            echo "If these variables live only in EAS Secrets, this failure is"
+            echo "expected here — verify on the build machine instead."
+            exit 1
+          }
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Release validation — ${{ inputs.environment }}"
+            echo ""
+            echo "Commit: \`${{ github.sha }}\`"
+            echo ""
+            echo "This workflow validated the candidate. It did NOT build, submit,"
+            echo "or deploy anything."
+            echo ""
+            echo "### Next steps (human, per docs/production/09-Launch-Checklist.md)"
+            echo "1. \`eas build --profile ${{ inputs.environment }}\`"
+            echo "2. \`sh scripts/verify-deployment.sh <backend-url>\`"
+            echo "3. Smoke test on a physical device"
+            echo "4. Tag the release commit"
+            echo "5. Phased rollout"
+          } >> "$GITHUB_STEP_SUMMARY"
