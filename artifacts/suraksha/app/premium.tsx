@@ -101,11 +101,20 @@ export default function PremiumScreen() {
             ))}
           </View>
 
-          {/* Coming soon */}
-          <View style={[styles.comingSoon, { backgroundColor: withAlpha(c.accent, 0.1), borderColor: withAlpha(c.accent, 0.25) }]}>
-            <Icon name="info" size={15} color={c.accent} />
-            <Text style={[styles.comingSoonText, { color: c.text }]}>{t("premium.comingSoon")}</Text>
-          </View>
+          {/* Coming soon — shown ONLY when purchases are genuinely unavailable.
+              It previously rendered unconditionally, which meant a build with
+              RevenueCat configured displayed "Premium is not yet available"
+              directly above working purchase buttons. That self-contradiction
+              is a Guideline 2.1 (App Completeness) rejection risk: reviewers
+              treat "not yet available"/"coming soon" copy alongside
+              purchasable content as an incomplete app. See
+              docs/appstore/09-AppReview.md. */}
+          {!available && !isPro && (
+            <View style={[styles.comingSoon, { backgroundColor: withAlpha(c.accent, 0.1), borderColor: withAlpha(c.accent, 0.25) }]}>
+              <Icon name="info" size={15} color={c.accent} />
+              <Text style={[styles.comingSoonText, { color: c.text }]}>{t("premium.comingSoon")}</Text>
+            </View>
+          )}
 
           {/* Purchase area */}
           {!available ? (

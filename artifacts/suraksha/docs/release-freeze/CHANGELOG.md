@@ -77,6 +77,24 @@ final-report format.
 
 Entries below this line, newest first.
 
+## 2026-07-24 — Gate the Premium "coming soon" notice (App Store Guideline 2.1)
+
+- **Category**: App Store compliance
+- **Launch Blocker**: **Yes — App Store rejection issue**
+- **Classification**: High
+- **Reason**: `app/premium.tsx` rendered *"Premium is not yet available. These features are planned for a future update."* **unconditionally** — directly above the purchase area, which renders working purchase buttons whenever RevenueCat is configured. A reviewer would see a single screen simultaneously offering to sell Premium and stating that Premium does not exist. Apple rejects "coming soon"/placeholder copy under Guideline 2.1 (App Completeness), and rejects it more readily when it sits beside purchasable content. This was the most concrete, self-inflicted rejection cause in the build.
+- **Risk**: Low. One JSX conditional (`!available && !isPro`) using state already destructured in the component. No logic change, no navigation change, no new state, no new dependency.
+- **Files changed**: `app/premium.tsx`
+- **Regression risk**: None. When purchases are genuinely unconfigured the notice still appears — which is the only situation where it is true. When RevenueCat is configured, or the user already has Premium, it correctly does not.
+- **Rollback strategy**: Revert the conditional.
+- **Expected benefit**: Removes a predictable Guideline 2.1 rejection.
+
+**Product decision still outstanding, deliberately not made here**: whether Premium should ship in v1.0.0 at all. If it should not, the correct action is to remove the entry point rather than label it "coming soon". Flagged in `docs/appstore/09-AppReview.md` and on the launch checklist.
+
+**Verified this phase, not changed**: `expo config --type introspect` confirms `UIBackgroundModes: ["location","fetch"]`, every required `NS*UsageDescription` present, `NSMicrophoneUsageDescription` correctly **absent** (`microphonePermission: false` — shipping an unused permission invites rejection), and `ITSAppUsesNonExemptEncryption: false`. The app icon was verified by reading the PNG header directly: 1024×1024, color type 2, **no alpha channel** — one of the most common avoidable submission rejections.
+
+**Documented, not fixed**: `app.json` is stale and entirely shadowed by `app.config.ts` — confirmed empirically via `expo config --type public`, which resolves `ios.buildNumber` and `privacyManifests` that exist only in `app.config.ts`. A maintainer editing `app.json` (the conventional filename) would see no effect. Same trap class as the dead `extra.backendUrl` from Phase 10. Deleting it is not a Launch Blocker fix and is recommended for the first post-freeze change.
+
 ## 2026-07-24 — Sentry environment/release/dist tagging
 
 - **Category**: Observability improvement
