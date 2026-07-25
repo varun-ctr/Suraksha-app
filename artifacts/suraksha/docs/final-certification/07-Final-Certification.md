@@ -109,9 +109,12 @@ deferring.
 2. **Never executed the E2E suite** it authored.
 3. **Never stood up the staging environment** it repeatedly told testers to use.
 4. **Never rehearsed a restore** or demonstrated a rollback.
+5. **Never ran its own gates against the merge result** — sixteen phases of
+   "0 errors" were all branch-local. CI found the difference on the first
+   commit where it mattered. See the correction below.
 
-The first is an environment constraint. The other three are the launch
-conditions.
+The first is an environment constraint. Items 2–4 are the launch conditions.
+Item 5 was a process gap in this certification itself, now fixed.
 
 ---
 
@@ -142,8 +145,32 @@ Full decision and conditions: `04-Go-NoGo.md`.
 
 `npx tsc -p tsconfig.json --noEmit`: **0 errors** ·
 `pnpm --filter @workspace/suraksha run lint`: **0 errors** (9 pre-existing
-warnings) · `pnpm run test`: **100/100 passing** · `npx madge --circular`:
-**clean across 217 files** · `npx expo export --platform web`: **builds clean**
+warnings) · `pnpm run test`: **100/100 passing** (plus 29/29 in `api-server`) ·
+`npx madge --circular`: **clean across 217 files** ·
+`npx expo export --platform web`: **builds clean**
+
+### Correction — what these numbers were, and were not, run against
+
+Every gate result recorded in this certification and in the fifteen phases
+before it was run against a **branch checkout**. None was run against the
+**merge result** of the branch and `main` — which is what CI builds and what
+actually ships.
+
+That gap produced a real failure. CI on PR #29 went red on `Typecheck & test`
+with `Definition for rule '@typescript-eslint/no-require-imports' was not
+found`. Neither side was broken on its own: `main` had gained an
+`eslint-disable` directive naming a rule that this repository's ESLint config
+does not register, and the config lives on this branch. Lint passed on each
+branch and failed where they met. Because `eslint .` exited non-zero, the
+**web-export build verification never ran at all** on that commit — so "builds
+clean" was, for that CI run, unproven rather than false.
+
+Fixed on 2026-07-25 (see `docs/release-freeze/CHANGELOG.md`). The figures above
+are re-run on the **merged** tree.
+
+**The claim that should be read into every prior phase report:** "0 errors on
+the branch at the stated commit." Not "0 errors on what would be merged." The
+distinction did not matter for fifteen phases and then it did.
 
 Corpus: **184 documents** across 18 directories · 18 test files · 10 Maestro
 flows (unexecuted) · 9 migrations · 3 operational scripts · 4 ADRs.

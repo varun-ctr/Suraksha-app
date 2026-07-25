@@ -18,6 +18,12 @@ module.exports = [
         sourceType: "module",
       },
     },
+    // ONLY these two plugins are registered. An `eslint-disable` comment that
+    // names a rule from any other plugin (e.g. `@typescript-eslint/...`) is a
+    // hard ESLint ERROR — "Definition for rule '<name>' was not found" — even
+    // though the rule was never enabled. That failure mode broke CI once; if
+    // you need to disable a rule that isn't from `import` or `react-hooks`,
+    // register its plugin here first, or delete the directive (it is a no-op).
     plugins: {
       import: importPlugin,
       // Registered only so pre-existing `eslint-disable-next-line

@@ -15,8 +15,11 @@ support that.
 
 - **Zero application defects block launch.** Sixteen phases found real bugs and
   fixed them. The current build has no known defect in any critical path.
-- Verified at `3d2def6`: 0 TypeScript errors, 0 ESLint errors, 0 circular
-  dependencies across 217 files, 100/100 tests passing, clean web export.
+- Verified on the **merge of this branch with `main`**: 0 TypeScript errors,
+  0 ESLint errors, 0 circular dependencies across 217 files, 100/100 tests
+  passing (+29/29 in `api-server`), clean web export. Earlier phases verified
+  the branch alone; that distinction caused one real CI failure and is
+  documented in `07-Final-Certification.md`.
 - The core safety architecture is genuinely sound. **SOS activation, countdown,
   and cancellation are entirely client-local** — no network, no GPS fix
   required. Most infrastructure failures do not touch the feature that matters

@@ -10,12 +10,17 @@ this is what the committee signs against.
 
 ## Engineering
 
-- [x] ✅ 0 TypeScript errors (`3d2def6`)
+- [x] ✅ 0 TypeScript errors
 - [x] ✅ 0 ESLint errors (9 pre-existing warnings, unchanged 5 phases)
 - [x] ✅ 0 circular dependencies (217 files)
-- [x] ✅ 100/100 unit tests passing
+- [x] ✅ 100/100 unit tests passing (+ 29/29 in `api-server`)
 - [x] ✅ Web export builds clean
 - [x] ✅ Architecture boundary machine-enforced
+- [x] ✅ **Gates re-run on the merge result**, not just the branch — see the
+      correction in `07-Final-Certification.md`. The 2026-07-25 CI failure was
+      only reachable on the merge; verify against it, not a branch checkout
+- [ ] ⚠️ **CI green on the release commit** — re-confirm at T-24h; a red check on
+      this repo now means something is genuinely broken
 - [ ] 📱 **Maestro `safe` suite executed green once** — *Condition 6*
 - [ ] 📱 15-minute smoke test on a physical device
 - [ ] 📱 Device matrix: iPhone SE + one current iPhone
