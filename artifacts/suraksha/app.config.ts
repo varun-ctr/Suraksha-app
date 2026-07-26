@@ -8,9 +8,12 @@ const googleServicesPath = path.resolve(__dirname, "google-services.json");
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON ?? (fs.existsSync(googleServicesPath) ? "./google-services.json" : undefined);
 
 // The EAS project id ties this app to an Expo project for build/update/submit.
-// `eas init` writes the real id here (or set EXPO_PUBLIC_EAS_PROJECT_ID). Until
-// then it stays a placeholder and `updates`/`runtimeVersion` below are inert.
-const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() || "TODO_EAS_PROJECT_ID";
+// Set EXPO_PUBLIC_EAS_PROJECT_ID once `eas init` creates/links a project. Until
+// then this stays undefined so `extra.eas.projectId` is absent rather than a
+// fake placeholder — a placeholder string here makes `eas init` believe the
+// project is already linked (to an invalid UUID) and fail instead of creating
+// a new one. `updates`/`runtimeVersion` are only included once a real id exists.
+const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() || undefined;
 // The Expo account/org that owns the project — set by `eas init`.
 const easOwner = process.env.EXPO_PUBLIC_EAS_OWNER?.trim() || undefined;
 
@@ -26,11 +29,16 @@ const config: ExpoConfig = {
   newArchEnabled: true,
   // OTA JS-only updates via EAS Update. runtimeVersion is tied to the native
   // app version so a JS update only lands on builds with a compatible binary.
-  runtimeVersion: { policy: "appVersion" },
-  updates: {
-    url: `https://u.expo.dev/${easProjectId}`,
-    fallbackToCacheTimeout: 0,
-  },
+  // Omitted entirely until easProjectId exists (see comment above).
+  ...(easProjectId
+    ? {
+        runtimeVersion: { policy: "appVersion" as const },
+        updates: {
+          url: `https://u.expo.dev/${easProjectId}`,
+          fallbackToCacheTimeout: 0,
+        },
+      }
+    : {}),
   splash: {
     image: "./assets/images/icon.png",
     resizeMode: "contain",
@@ -249,9 +257,7 @@ const config: ExpoConfig = {
   extra: {
     googleMapsApiKey: mapsKey,
     backendUrl,
-    eas: {
-      projectId: easProjectId,
-    },
+    ...(easProjectId ? { eas: { projectId: easProjectId } } : {}),
   },
 };
 
