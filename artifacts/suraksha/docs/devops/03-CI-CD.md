@@ -64,9 +64,22 @@ Two deliberate choices worth recording:
 
 ```yaml
 dependency-audit:
-  continue-on-error: true
-  # ... pnpm audit --audit-level=high
+  # ... step captures pnpm audit's exit code and writes it to
+  #     $GITHUB_STEP_SUMMARY instead of failing
 ```
+
+### How "non-blocking" is implemented, and why it was changed
+
+Originally this job carried `continue-on-error: true` at the **job** level.
+That keeps the *workflow* conclusion green — but GitHub still renders the
+**check run** on the PR as ❌. On PR #29 the result was a permanently red
+"Dependency audit (report-only)" check sitting next to a genuinely red
+"Typecheck & test" check, with nothing to distinguish them.
+
+A check that is red by design teaches reviewers to ignore red checks. The audit
+step now swallows its own exit code and reports through the job summary, so the
+job is green and the advisory count is one click away. **A red check on this
+repository means something is actually broken.**
 
 ## Why the audit gate is not blocking — and why that is the honest choice
 

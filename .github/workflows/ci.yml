@@ -121,7 +121,13 @@ jobs:
     # condition nobody is permitted to fix. It runs, it reports, and a human
     # reads it. Promote it to blocking once the post-freeze dependency
     # cleanup lands.
-    continue-on-error: true
+    #
+    # NOTE ON HOW "non-blocking" IS IMPLEMENTED: job-level `continue-on-error`
+    # keeps the *workflow* conclusion green but GitHub still renders the check
+    # run itself as ❌ on the PR, which is indistinguishable from a real
+    # failure at a glance. The audit step therefore swallows its own exit code
+    # and reports through the job summary instead, so a red check always means
+    # something is actually broken.
     steps:
       - uses: actions/checkout@v4
 
@@ -139,5 +145,31 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Report-only: the exit code is captured and surfaced in the job summary
+      # rather than failing the job. See the note on the job above for why.
       - name: Audit (high and critical)
-        run: pnpm audit --audit-level=high
+        run: |
+          set +e
+          pnpm audit --audit-level=high | tee "$RUNNER_TEMP/audit.txt"
+          status=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "## Dependency audit (report-only)"
+            echo
+            if [ "$status" -eq 0 ]; then
+              echo "No advisories at \`high\` or above."
+            else
+              echo "\`pnpm audit --audit-level=high\` exited \`$status\`."
+              echo "This does **not** fail CI — see the rationale in \`.github/workflows/ci.yml\`"
+              echo "and \`docs/devops/03-CI-CD.md\`. Review the output below."
+              echo
+              echo '<details><summary>Audit output</summary>'
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/audit.txt"
+              echo '```'
+              echo
+              echo '</details>'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash

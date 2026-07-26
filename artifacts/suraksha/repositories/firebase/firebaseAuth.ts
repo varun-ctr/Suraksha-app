@@ -46,7 +46,12 @@ export type AuthResult = {
 let _googleConfigured = false;
 
 async function loadGoogleSignin() {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // `require` is deliberate here: it defers resolution of the native module to
+  // call time. A static `import` is hoisted and evaluated at bundle-parse time,
+  // which is exactly what breaks Expo Go. Nothing in eslint.config.js forbids
+  // require(), so no disable directive is needed — and one that names a rule
+  // this config does not register is a hard ESLint error ("Definition for rule
+  // ... was not found"), which is what broke CI.
   const mod = require("@react-native-google-signin/google-signin") as typeof import("@react-native-google-signin/google-signin");
   return mod;
 }

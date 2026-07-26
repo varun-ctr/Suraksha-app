@@ -77,6 +77,44 @@ final-report format.
 
 Entries below this line, newest first.
 
+## 2026-07-25 — Fix red CI on PR #29: unknown ESLint rule in a disable directive; audit check run
+
+- **Category**: Regression fix / Observability improvement
+- **Launch Blocker**: **Yes — the CI gate that proves "no app crash" was not running to completion**
+- **Classification**: High
+- **Reason**: Two separate failures, one real and one cosmetic.
+
+  **(a) Real — `Typecheck & test` failed.** `main` acquired a change (commit `7cdb855`, outside this branch) that lazy-loads `@react-native-google-signin/google-signin` via `require()` to stop Expo Go crashing at bundle-parse time. That change is correct. What it also added was `// eslint-disable-next-line @typescript-eslint/no-require-imports`. `artifacts/suraksha/eslint.config.js` registers exactly two plugins — `import` and `react-hooks` — and does **not** register `@typescript-eslint`. Under ESLint 9 a disable directive naming an unregistered rule is a hard **error**, not a warning: `Definition for rule '@typescript-eslint/no-require-imports' was not found`. `eslint .` exited 1, so **`Build verification (web export)` never ran** and the uploaded artifact was empty — the "No files were found with the provided path" warning in the log was a symptom, not the cause.
+
+  **This was invisible from either branch alone.** `main` carried the directive; this branch carried the ESLint config's plugin list. Lint passed on each. CI lints the PR *merge* commit, where they meet. Every "0 ESLint errors" verification recorded in this freeze log was run against a branch checkout, never against the merge result — which is the thing that actually ships. Corrected in the certification docs.
+
+  **(b) Cosmetic — `Dependency audit (report-only)` showed ❌.** Job-level `continue-on-error: true` keeps the *workflow* conclusion green but GitHub still renders the **check run** as failed. A permanently-red check that is red by design trains reviewers to ignore red checks, which is worse than not having the check.
+- **Risk**: Low. (a) deletes a directive that disabled a rule this config never enables — a provable no-op for lint behaviour, and no change whatsoever to the `require()` call or to Google Sign-In. (b) touches only CI reporting; the audit still runs and still prints its full output.
+- **Files changed**: `repositories/firebase/firebaseAuth.ts` (directive removed, replaced with a comment explaining why `require()` is deliberate), `eslint.config.js` (comment recording that only two plugins are registered and what happens if a directive names a third), `.github/workflows/ci.yml` (audit step captures its own exit code and reports through `$GITHUB_STEP_SUMMARY`)
+- **Regression risk**: None. Verified on the **merged** tree (this branch + `origin/main` at `c466dec`): `pnpm run typecheck` 0 errors · `pnpm --filter @workspace/suraksha run lint` **0 errors** (9 pre-existing warnings) · tests **100/100** suraksha + **29/29** api-server · `madge --circular` clean across 217 files · `expo export --platform web` builds clean.
+- **Rollback strategy**: Revert the three files. Reverting restores a red CI, so rollback is only sensible together with a different fix.
+- **Expected benefit**: The build gate runs to completion again, including the web-export build verification it was skipping. A red check on this repository once again means something is actually broken.
+
+**Alternative considered and rejected**: registering `@typescript-eslint/eslint-plugin` in `eslint.config.js` so the directive resolves. That requires adding a devDependency and regenerating `pnpm-lock.yaml` under Release Freeze, to make a disable directive work for a rule nobody has chosen to enable. Deleting the directive achieves the same lint outcome with no dependency-graph change.
+
+## 2026-07-24 — Gate the Premium "coming soon" notice (App Store Guideline 2.1)
+
+- **Category**: App Store compliance
+- **Launch Blocker**: **Yes — App Store rejection issue**
+- **Classification**: High
+- **Reason**: `app/premium.tsx` rendered *"Premium is not yet available. These features are planned for a future update."* **unconditionally** — directly above the purchase area, which renders working purchase buttons whenever RevenueCat is configured. A reviewer would see a single screen simultaneously offering to sell Premium and stating that Premium does not exist. Apple rejects "coming soon"/placeholder copy under Guideline 2.1 (App Completeness), and rejects it more readily when it sits beside purchasable content. This was the most concrete, self-inflicted rejection cause in the build.
+- **Risk**: Low. One JSX conditional (`!available && !isPro`) using state already destructured in the component. No logic change, no navigation change, no new state, no new dependency.
+- **Files changed**: `app/premium.tsx`
+- **Regression risk**: None. When purchases are genuinely unconfigured the notice still appears — which is the only situation where it is true. When RevenueCat is configured, or the user already has Premium, it correctly does not.
+- **Rollback strategy**: Revert the conditional.
+- **Expected benefit**: Removes a predictable Guideline 2.1 rejection.
+
+**Product decision still outstanding, deliberately not made here**: whether Premium should ship in v1.0.0 at all. If it should not, the correct action is to remove the entry point rather than label it "coming soon". Flagged in `docs/appstore/09-AppReview.md` and on the launch checklist.
+
+**Verified this phase, not changed**: `expo config --type introspect` confirms `UIBackgroundModes: ["location","fetch"]`, every required `NS*UsageDescription` present, `NSMicrophoneUsageDescription` correctly **absent** (`microphonePermission: false` — shipping an unused permission invites rejection), and `ITSAppUsesNonExemptEncryption: false`. The app icon was verified by reading the PNG header directly: 1024×1024, color type 2, **no alpha channel** — one of the most common avoidable submission rejections.
+
+**Documented, not fixed**: `app.json` is stale and entirely shadowed by `app.config.ts` — confirmed empirically via `expo config --type public`, which resolves `ios.buildNumber` and `privacyManifests` that exist only in `app.config.ts`. A maintainer editing `app.json` (the conventional filename) would see no effect. Same trap class as the dead `extra.backendUrl` from Phase 10. Deleting it is not a Launch Blocker fix and is recommended for the first post-freeze change.
+
 ## 2026-07-24 — Sentry environment/release/dist tagging
 
 - **Category**: Observability improvement
