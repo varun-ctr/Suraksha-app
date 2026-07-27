@@ -19,7 +19,11 @@ const easOwner = process.env.EXPO_PUBLIC_EAS_OWNER?.trim() || undefined;
 
 const config: ExpoConfig = {
   name: "Sakhi Suraksha",
-  slug: "sakhisuraksha",
+  // Must match the slug of the already-linked EAS project (id
+  // f99db77e-ea78-4ce9-a98d-a16dda15b312), which eas-cli validates against
+  // extra.eas.projectId at runtime — a mismatch here fails every eas-cli
+  // command that reads project info (project:info, build, update, ...).
+  slug: "sakhi-suraksha",
   version: "1.0.0",
   owner: easOwner,
   orientation: "portrait",
