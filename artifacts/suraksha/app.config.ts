@@ -8,14 +8,16 @@ const googleServicesPath = path.resolve(__dirname, "google-services.json");
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON ?? (fs.existsSync(googleServicesPath) ? "./google-services.json" : undefined);
 
 // The EAS project id ties this app to an Expo project for build/update/submit.
-// Set EXPO_PUBLIC_EAS_PROJECT_ID once `eas init` creates/links a project. Until
-// then this stays undefined so `extra.eas.projectId` is absent rather than a
-// fake placeholder — a placeholder string here makes `eas init` believe the
-// project is already linked (to an invalid UUID) and fail instead of creating
-// a new one. `updates`/`runtimeVersion` are only included once a real id exists.
-const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() || undefined;
-// The Expo account/org that owns the project — set by `eas init`.
-const easOwner = process.env.EXPO_PUBLIC_EAS_OWNER?.trim() || undefined;
+// This is the real, already-linked project (@varun0241/sakhi-suraksha) and,
+// like the projectId embedded in every build's OTA URL, isn't a secret — so it's
+// hardcoded as the default rather than read only from an env var. EAS Build and
+// EAS Update evaluate this file on remote servers where EXPO_PUBLIC_EAS_PROJECT_ID
+// was never set (only exported locally), which silently dropped
+// runtimeVersion/updates there and caused a runtime-version mismatch between
+// local and EAS-computed builds. The env var can still override this for a
+// deliberate fork/rename, but no longer needs to be configured everywhere.
+const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() || "f99db77e-ea78-4ce9-a98d-a16dda15b312";
+const easOwner = process.env.EXPO_PUBLIC_EAS_OWNER?.trim() || "varun0241";
 
 const config: ExpoConfig = {
   name: "Sakhi Suraksha",
