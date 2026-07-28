@@ -190,6 +190,24 @@ const config: ExpoConfig = {
     "expo-web-browser",
     "expo-secure-store",
     "expo-task-manager",
+    // GoogleSignIn's iOS pod transitively depends on AppCheckCore, GoogleUtilities,
+    // and RecaptchaInterop — Swift pods that don't define modules — which fails
+    // `pod install` on static-library builds (the default) with "cannot yet be
+    // integrated as static libraries". Declaring them explicitly with
+    // modular_headers: true is CocoaPods' documented fix; expo-build-properties'
+    // extraPods writes these as top-level `pod` entries in the generated Podfile.
+    [
+      "expo-build-properties",
+      {
+        ios: {
+          extraPods: [
+            { name: "AppCheckCore", modular_headers: true },
+            { name: "GoogleUtilities", modular_headers: true },
+            { name: "RecaptchaInterop", modular_headers: true },
+          ],
+        },
+      },
+    ],
     [
       "expo-notifications",
       {
